@@ -3,13 +3,17 @@
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-// Ganti ke @vercel/postgres
-import { sql } from '@vercel/postgres'; 
+import postgres from 'postgres';
+
+// === AUTH IMPORTS (TAMBAHAN) ===
 import { signIn } from '@/auth';
 import { AuthError } from 'next-auth';
 
-// HAPUS baris const sql = postgres(...) karena @vercel/postgres sudah menyediakannya
+const sql = postgres(process.env.POSTGRES_URL!, { ssl: 'require' });
 
+// =======================
+// Types
+// =======================
 export type State = {
   errors?: {
     customerId?: string[];
@@ -19,6 +23,9 @@ export type State = {
   message?: string | null;
 };
 
+// =======================
+// Zod Schemas
+// =======================
 const FormSchema = z.object({
   id: z.string(),
   customerId: z.string({
@@ -36,6 +43,9 @@ const FormSchema = z.object({
 const CreateInvoice = FormSchema.omit({ id: true, date: true });
 const UpdateInvoiceSchema = FormSchema.omit({ id: true, date: true });
 
+// =======================
+// Invoice Actions
+// =======================
 export async function createInvoice(prevState: State, formData: FormData) {
   const validatedFields = CreateInvoice.safeParse({
     customerId: formData.get('customerId'),
@@ -55,13 +65,14 @@ export async function createInvoice(prevState: State, formData: FormData) {
   const date = new Date().toISOString().split('T')[0];
 
   try {
-    // Syntax @vercel/postgres
     await sql`
       INSERT INTO invoices (customer_id, amount, status, date)
       VALUES (${customerId}, ${amountInCents}, ${status}, ${date})
     `;
   } catch (error) {
-    return { message: 'Database Error: Failed to Create Invoice.' };
+    return {
+      message: 'Database Error: Failed to Create Invoice.',
+    };
   }
 
   revalidatePath('/dashboard/invoices');
@@ -69,20 +80,12 @@ export async function createInvoice(prevState: State, formData: FormData) {
 }
 
 export async function updateInvoice(id: string, formData: FormData) {
-  const validatedFields = UpdateInvoiceSchema.safeParse({
+  const { customerId, amount, status } = UpdateInvoiceSchema.parse({
     customerId: formData.get('customerId'),
     amount: formData.get('amount'),
     status: formData.get('status'),
   });
 
-  if (!validatedFields.success) {
-    return {
-      errors: validatedFields.error.flatten().fieldErrors,
-      message: 'Missing Fields. Failed to Update Invoice.',
-    };
-  }
-
-  const { customerId, amount, status } = validatedFields.data;
   const amountInCents = Math.round(amount * 100);
 
   try {
@@ -92,6 +95,7 @@ export async function updateInvoice(id: string, formData: FormData) {
       WHERE id = ${id}
     `;
   } catch (error) {
+    console.error(error);
     return { message: 'Database Error: Failed to Update Invoice.' };
   }
 
@@ -99,16 +103,24 @@ export async function updateInvoice(id: string, formData: FormData) {
   redirect('/dashboard/invoices');
 }
 
-export async function deleteInvoice(id: string) {
+export async function deleteInvoice(id: string): Promise<void> {
   try {
-    await sql`DELETE FROM invoices WHERE id = ${id}`;
-    revalidatePath('/dashboard/invoices');
-    return { message: 'Deleted Invoice.' };
+    await sql`
+      DELETE FROM invoices WHERE id = ${id}
+    `;
   } catch (error) {
-    return { message: 'Database Error: Failed to Delete Invoice.' };
+    console.error('Database Error: Failed to Delete Invoice', error);
+    throw new Error('Database Error: Failed to Delete Invoice'); // jangan return apapun
   }
+
+  // refresh halaman invoice dan redirect
+  revalidatePath('/dashboard/invoices');
+  redirect('/dashboard/invoices');
 }
 
+// =======================
+// AUTH ACTION (TAMBAHAN)
+// =======================
 export async function authenticate(
   prevState: string | undefined,
   formData: FormData,

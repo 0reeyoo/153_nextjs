@@ -2,6 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Custom styles */
 input[type='number'] {
   -moz-appearance: textfield;
   appearance: textfield;
