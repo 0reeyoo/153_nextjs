@@ -1,31 +1,43 @@
-// app/lib/mock-auth.ts
-import NextAuth from "next-auth";
-import Credentials from "next-auth/providers/credentials";
-import { authConfig } from "./auth.config";
+import NextAuth from 'next-auth';
+import { authConfig } from './auth.config';
+import Credentials from 'next-auth/providers/credentials';
+import { z } from 'zod';
+import { sql } from '@vercel/postgres'; // Gunakan ini
+import type { User } from '@/app/lib/definitions';
+import bcrypt from 'bcryptjs';
+
+async function getUser(email: string): Promise<User | undefined> {
+  try {
+    // Perhatikan perbedaan penulisan query pada @vercel/postgres
+    const user = await sql<User>`SELECT * FROM users WHERE email=${email}`;
+    return user.rows[0];
+  } catch (error) {
+    console.error('Failed to fetch user:', error);
+    throw new Error('Failed to fetch user.');
+  }
+}
 
 export const { auth, signIn, signOut } = NextAuth({
   ...authConfig,
   providers: [
     Credentials({
-      name: "Mock Credentials",
-      credentials: {
-        email: { label: "Email", type: "email", placeholder: "you@example.com" },
-        password: { label: "Password", type: "password" },
-      },
-      async authorize(credentials): Promise<User | null> {
-        if (!credentials?.email || !credentials?.password) return null;
+      async authorize(credentials) {
+        const parsedCredentials = z
+          .object({ email: z.string().email(), password: z.string().min(6) })
+          .safeParse(credentials);
 
-        // Tidak memeriksa DB, langsung return user object
-        const email = credentials.email as string;
-        return {
-          id: "1",
-          email: email,
-          name: email.split("@")[0], // ambil username dari email
-        };
+        if (parsedCredentials.success) {
+          const { email, password } = parsedCredentials.data;
+          const user = await getUser(email);
+          if (!user) return null;
+          const passwordsMatch = await bcrypt.compare(password, user.password);
+
+          if (passwordsMatch) return user;
+        }
+
+        console.log('Invalid credentials');
+        return null;
       },
     }),
   ],
-  pages: {
-    signIn: "/login", // sesuaikan path login
-  },
 });
