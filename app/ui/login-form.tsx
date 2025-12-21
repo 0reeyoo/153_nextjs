@@ -16,11 +16,8 @@ export default function LoginForm() {
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get('callbackUrl') || '/dashboard';
 
-  // Gunakan useActionState untuk server action
   const [errorMessage, formAction, isPending] = useActionState(
-    async (_prevState: string | undefined, formData: FormData) => {
-      return authenticate(formData);
-    },
+    authenticate,
     undefined,
   );
 
